@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fathom — A Living Aquarium</title>
+<meta name="description" content="A living aquarium of generative sea creatures drawn in light with p5.js.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="stage"></div>
+
+<div class="rays" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="vignette" aria-hidden="true"></div>
+
+<header class="cartouche">
+  <h1>Fathom</h1>
+  <p id="hint">Six kinds of sea creature, drawn in light. Click the water to feed them; hover one to read its name.</p>
+</header>
+
+<aside class="gauge" aria-hidden="true">
+  <div class="scale" id="scale"></div>
+  <div class="mark" id="mark"><span id="depth">0</span> fm</div>
+  <div class="gauge-unit">fathoms</div>
+</aside>
+
+<div class="tag" id="tag" role="status" aria-live="polite">
+  <strong></strong><em></em><span></span>
+</div>
+
+<div class="bar">
+  <div class="instruments" aria-label="Current">
+    <svg class="dial" viewBox="-20 -20 40 40" aria-hidden="true">
+      <circle r="18.5" class="dial-ring"/>
+      <path d="M0-18.5v4M18.5 0h-4M0 18.5v-4M-18.5 0h4" class="dial-tick"/>
+      <text y="-10" class="dial-n">N</text>
+      <g id="needle"><path d="M0-13 L2.2 1 L-2.2 1Z" class="dial-needle"/><circle r="1.8" class="dial-hub"/></g>
+    </svg>
+    <p class="reading" id="currentRead">Current — kn</p>
+  </div>
+
+  <nav class="actions" aria-label="Aquarium tools">
+    <div class="seg" role="radiogroup" aria-label="Click action">
+      <button data-mode="feed" class="on" role="radio" aria-checked="true" title="Feed (F)">Feed</button>
+      <button data-mode="startle" role="radio" aria-checked="false" title="Startle (S)">Startle</button>
+      <button data-mode="bubbles" role="radio" aria-checked="false" title="Bubbles (B)">Bubbles</button>
+    </div>
+    <button id="pause" title="Pause (Space)">Pause</button>
+    <button id="snap" title="Save a snapshot (P)">Snapshot</button>
+    <button id="logBtn" title="Ship's log (L)" aria-expanded="false" aria-controls="log">Log</button>
+  </nav>
+</div>
+
+<section class="log" id="log" aria-labelledby="logTitle" aria-hidden="true">
+  <header>
+    <h2 id="logTitle">Ship’s log</h2>
+    <button class="x" id="logClose" aria-label="Close ship's log">×</button>
+  </header>
+
+  <h3>Residents</h3>
+  <ul id="species" class="species"></ul>
+
+  <h3>Waters</h3>
+  <div class="ctl"><label for="fade">Wake <b id="vfade"></b></label><input id="fade" type="range" min="50" max="92" value="76"></div>
+  <div class="ctl"><label for="current">Current <b id="vcurrent"></b></label><input id="current" type="range" min="0" max="300" value="100"></div>
+  <div class="ctl"><label for="detail">Detail <b id="vdetail"></b></label><input id="detail" type="range" min="35" max="170" value="100"></div>
+  <div class="ctl"><label for="speed">Time <b id="vspeed"></b></label><input id="speed" type="range" min="20" max="160" value="100"></div>
+
+  <fieldset class="toggles">
+    <legend>Show</legend>
+    <label><input type="checkbox" data-tog="snow" checked> Marine snow</label>
+    <label><input type="checkbox" data-tog="kelp" checked> Kelp</label>
+    <label><input type="checkbox" data-tog="rays" checked> Light rays</label>
+  </fieldset>
+
+  <footer id="stats">—</footer>
+</section>
+
+<script src="lib/p5.min.js"></script>
+<script src="creatures.js"></script>
+<script src="sketch.js"></script>
+</body>
+</html>
