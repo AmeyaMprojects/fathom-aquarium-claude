@@ -131,6 +131,12 @@ body.log-open .log{transform:none;visibility:visible;transition:transform var(--
 .log footer{margin-top:var(--space-sm);padding-top:var(--space-2xs);border-top:var(--rule-hair) solid var(--color-rule);
   font:400 var(--text-2xs) var(--font-mono);color:var(--color-ink-3);font-variant-numeric:tabular-nums}
 
+/* ---------- idle: the interface steps back, the water stays ---------- */
+.cartouche,.bar{transition:opacity var(--dur-short) var(--ease-out)}
+body.idle .cartouche,body.idle .bar,body.idle .gauge,body.idle .tag.on{
+  opacity:0;transition:opacity var(--dur-idle) var(--ease-in-out)}
+body.idle #stage{cursor:none}
+
 /* ---------- narrow screens ---------- */
 @media (max-width:760px){
   .cartouche{left:var(--space-sm);top:var(--space-sm);right:var(--space-sm)}
@@ -152,4 +158,5 @@ body.log-open .log{transform:none;visibility:visible;transition:transform var(--
   .log{transform:none;opacity:0}
   body.log-open .log{opacity:1}
   #needle,.mark{transition:none}
+  body.idle .cartouche,body.idle .bar,body.idle .gauge,body.idle .tag.on{transition:opacity 150ms linear}
 }

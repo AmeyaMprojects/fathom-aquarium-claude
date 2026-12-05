@@ -329,6 +329,22 @@ const UI = (() => {
       document.addEventListener('pointerleave', () => { Aq.ptr.in = false; });
       stage.addEventListener('pointerdown', e => { const [x, y] = toCanvas(e); act(x, y); });
 
+      // fade the interface after a quiet spell; any input brings it back
+      const IDLE_MS = 5000;
+      let idleTimer = 0;
+      const goIdle = () => {
+        const busy = document.body.classList.contains('log-open') ||
+                     (document.activeElement && document.activeElement !== document.body && document.activeElement.matches(':focus-visible'));
+        if (busy) { idleTimer = setTimeout(goIdle, IDLE_MS); return; }
+        document.body.classList.add('idle');
+      };
+      const wake = () => {
+        document.body.classList.remove('idle');
+        clearTimeout(idleTimer); idleTimer = setTimeout(goIdle, IDLE_MS);
+      };
+      ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin'].forEach(t => addEventListener(t, wake, { passive: true }));
+      wake();
+
       addEventListener('keydown', e => {
         if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
         const k = e.key.toLowerCase();
