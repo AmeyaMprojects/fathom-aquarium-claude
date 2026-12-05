@@ -21,6 +21,11 @@
   --color-ray-2:     oklch(75% 0.09 240 / .06);
   --color-vignette:  oklch(9% 0.03 255 / .55);
   --color-vignette-2:oklch(8% 0.03 255 / .85);
+  --color-dusk:      oklch(72% 0.14 45 / .16);
+  --color-plankton:  oklch(84% 0.1 175);
+  --color-dial-night:oklch(24% 0.05 255);
+  --color-dial-day:  oklch(80% 0.06 225);
+  --color-dial-warm: oklch(72% 0.14 50);
 
   --font-display: "EB Garamond", Georgia, serif;
   --font-body:    "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;

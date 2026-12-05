@@ -22,6 +22,7 @@ const Aq = {
   ptr: { x: -1e4, y: -1e4, in: false },
   floorY: null, food: [], bubbles: [], ripples: [], kelp: [],
   anchor: { x: 0, y: 0 }, vents: [],
+  gain: 1, night: 0, eco: true, plankton: .7, listen: false, events: [],
   pop: { jelly: [], squid: [], fish: [], manta: [], nautilus: [], seahorse: [] }
 };
 
@@ -30,8 +31,10 @@ function plot(x, y, r, g, b, a) {
   const W = Aq.W;
   if (x < 0 || y < 0 || x >= W || y >= Aq.H) return;
   const k = (y * W + x) << 2, d = Aq.pix;
+  a *= Aq.gain;
   d[k] += r * a; d[k + 1] += g * a; d[k + 2] += b * a;   // Uint8ClampedArray clamps for us
 }
+function emit(e) { if (Aq.listen && Aq.events.length < 64) Aq.events.push(e); }
 function floorAt(x) { const f = Aq.floorY; return f[x < 0 ? 0 : x >= Aq.W ? Aq.W - 1 : x | 0]; }
 
 let cR = 0, cG = 0, cB = 0;
@@ -94,8 +97,11 @@ class Squid {
   }
   update(dt, list) {
     const S = Aq.S, POW = 900 * S, LIN = 1.25, QUAD = .0052 / S;
-    const per = this.startle > 0 ? this.per * .45 : this.per;
+    const hunting = Aq.eco && this.E !== undefined && this.E < .6 && !this.dying;
+    const per = this.startle > 0 ? this.per * .45 : hunting ? this.per * .75 : this.per;
+    const phPrev = this.ph;
     this.ph += dt / per; if (this.ph >= 1) this.ph -= 1;
+    if (phPrev < 1 - CT && this.ph >= 1 - CT) emit({ t: 'jet', x: this.x, y: this.y, s: this.sz });
     if (this.ph < 1 - CT) { const p = this.ph / (1 - CT); this.fill = .5 - .5 * cos(PI * p); this.thr = 0; }
     else { const u = (this.ph - (1 - CT)) / CT; this.fill = .5 + .5 * cos(PI * u); this.thr = pow(sin(PI * u), .6) * (this.startle > 0 ? 2.4 : 1); }
     if (this.startle > 0) this.startle -= dt;
@@ -115,6 +121,14 @@ class Squid {
     const p = Aq.ptr;
     if (p.in) { const ox = p.x - this.x, oy = p.y - this.y, dd = hyp(ox, oy);
       if (dd < 140 * S && dd > 1) { dx -= ox / dd * 2.5; dy -= oy / dd * 2.5; } }
+    if (hunting) {
+      let prey = null, bd = 280 * S;
+      for (const f of Aq.pop.fish) { if (f.dying || f.eaten) continue; const d = hyp(f.x - this.x, f.y - this.y); if (d < bd) { bd = d; prey = f; } }
+      if (prey) {
+        dx += (prey.x - this.x) / (bd + 1) * 4; dy += (prey.y - this.y) / (bd + 1) * 4;
+        if (bd < this.sz * .5) { prey.eaten = true; this.E = min(1, this.E + .35); emit({ t: 'catch', x: this.x, y: this.y }); }
+      }
+    }
 
     const da = wrapA(atan2(dy, dx) - this.ang);
     this.av += da * 9.5 * dt; this.av *= pow(.89, dt * 60); this.av = clamp(this.av, -3.4, 3.4);
@@ -271,7 +285,7 @@ class Jelly {
   update(dt) {
     const S = Aq.S, W = Aq.W, H = Aq.H, R = this.R;
     const per = this.per * (this.boost > 0 ? .5 : 1);
-    this.ph += dt / per; if (this.ph >= 1) this.ph -= 1;
+    this.ph += dt / per; if (this.ph >= 1) { this.ph -= 1; emit({ t: 'jelly', x: this.x, y: this.y, R: this.R }); }
     const cPrev = this.c, ph = this.ph;
     this.c = ph < .25 ? sin(ph / .25 * PI / 2) : pow(cos((ph - .25) / .75 * PI / 2), 2);
 
@@ -424,7 +438,7 @@ class Fish {
 
     let best = null, bd = 280 * S;
     for (const f of Aq.food) { if (f.life <= 0) continue; const d = hyp(f.x - this.x, f.y - this.y); if (d < bd) { bd = d; best = f; } }
-    if (best) { fx += (best.x - this.x) / (bd + 1) * 3; fy += (best.y - this.y) / (bd + 1) * 3; if (bd < this.len * .6) best.life = 0; }
+    if (best) { fx += (best.x - this.x) / (bd + 1) * 3; fy += (best.y - this.y) / (bd + 1) * 3; if (bd < this.len * .6) { best.life = 0; this.E = min(1, (this.E === undefined ? .6 : this.E) + .25); emit({ t: 'food', x: this.x, y: this.y }); } }
 
     const acc = 160 * S; this.vx += fx * acc * dt; this.vy += fy * acc * dt;
     this.vy *= 1 - min(1, dt * .6);
@@ -434,6 +448,9 @@ class Fish {
     this.x = clamp(this.x, -30, Aq.W + 30); this.y = clamp(this.y, Aq.H * .03, floorAt(this.x) - 10 * S);
     this.ph += dt * (5 + hyp(this.vx, this.vy) / (5 * S));
     if (this.flee > 0) this.flee -= dt * .8;
+    const a = atan2(this.vy, this.vx);
+    if (this.pa !== undefined && abs(wrapA(a - this.pa)) / max(dt, 1e-3) > 3.2) emit({ t: 'fish', s: sc === FISH_SCHOOLS[0] ? 0 : 1, x: this.x, y: this.y });
+    this.pa = a;
   }
   draw() {
     const L = this.len, sc = this.school, ang = atan2(this.vy, this.vx), ca = cos(ang), sa = sin(ang);
@@ -747,12 +764,14 @@ class Kelp {
    ENVIRONMENT — marine snow, bubbles, food, ripples
    ===================================================================== */
 function drawSnow() {
-  const W = Aq.W, H = Aq.H, T = Aq.T, n = (650 * Aq.detail) | 0, dX = Aq.driftX;
+  const W = Aq.W, H = Aq.H, T = Aq.T, dX = Aq.driftX, N = Aq.night;
+  const n = (650 * Aq.detail * (.3 + .7 * Aq.plankton)) | 0, lum = 1 + 1.4 * N;
+  const r = 150 - 40 * N, g = 200 + 55 * N, b = 255 - 25 * N;
   for (let i = 0; i < n; i++) {
     const a = fract(i * G1), b = fract(i * G2), c = fract(i * G3);
     const x = fract(a + dX * (.5 + c) + T * .002 * (c - .5)) * W + sin(T * .5 + i) * 3;
     const y = fract(b + T * .006 * (.3 + c)) * H;
-    plot(x, y, 150, 200, 255, (.05 + .1 * c) * (.6 + .4 * sin(i + T * 1.5)));
+    plot(x, y, r, g, b, lum * (.05 + .1 * c) * (.6 + .4 * sin(i + T * (1.5 + 2 * N))));
   }
 }
 

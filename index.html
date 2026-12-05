@@ -16,6 +16,7 @@
 <div id="stage"></div>
 
 <div class="rays" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="sky" aria-hidden="true"></div>
 <div class="vignette" aria-hidden="true"></div>
 
 <header class="cartouche">
@@ -30,18 +31,29 @@
 </aside>
 
 <div class="tag" id="tag" role="status" aria-live="polite">
-  <strong></strong><em></em><span></span>
+  <strong></strong><em></em><span></span><small></small>
 </div>
 
 <div class="bar">
-  <div class="instruments" aria-label="Current">
+  <div class="instruments">
+    <svg id="timeDial" class="tdial" viewBox="-32 -32 64 64" role="slider" tabindex="0"
+         aria-label="Time of day" aria-valuemin="0" aria-valuemax="1439" aria-valuenow="720" aria-valuetext="12:00">
+      <g id="tdSegs"></g>
+      <path class="td-tick" d="M0-31v5M0 31v-5M-31 0h5M31 0h-5"/>
+      <text class="td-time" id="tdTime" y="1">12:00</text>
+      <g id="tdHandle"><circle r="5" class="td-knob"/></g>
+    </svg>
     <svg class="dial" viewBox="-20 -20 40 40" aria-hidden="true">
       <circle r="18.5" class="dial-ring"/>
       <path d="M0-18.5v4M18.5 0h-4M0 18.5v-4M-18.5 0h4" class="dial-tick"/>
       <text y="-10" class="dial-n">N</text>
       <g id="needle"><path d="M0-13 L2.2 1 L-2.2 1Z" class="dial-needle"/><circle r="1.8" class="dial-hub"/></g>
     </svg>
-    <p class="reading" id="currentRead">Current — kn</p>
+    <div class="readings">
+      <p class="reading" id="timeRead">—</p>
+      <p class="reading" id="currentRead">Current — kn</p>
+      <button class="td-now" id="tdNow" hidden>Back to now</button>
+    </div>
   </div>
 
   <nav class="actions" aria-label="Aquarium tools">
@@ -51,6 +63,7 @@
       <button data-mode="bubbles" role="radio" aria-checked="false" title="Bubbles (B)">Bubbles</button>
     </div>
     <button id="pause" title="Pause (Space)">Pause</button>
+    <button id="sound" title="Sound (M)" aria-pressed="false">Sound</button>
     <button id="snap" title="Save a snapshot (P)">Snapshot</button>
     <button id="logBtn" title="Ship's log (L)" aria-expanded="false" aria-controls="log">Log</button>
   </nav>
@@ -64,6 +77,17 @@
 
   <h3>Residents</h3>
   <ul id="species" class="species"></ul>
+
+  <h3>Light</h3>
+  <div class="ctl"><label for="hour">Hour <b id="vhour"></b></label><input id="hour" type="range" min="0" max="1439" step="5"></div>
+  <label class="check"><input type="checkbox" id="followClock" checked> Follow my clock</label>
+
+  <h3>Food web</h3>
+  <label class="check"><input type="checkbox" id="eco" checked> Living food web</label>
+  <p class="note">Fish, jellies, mantas and seahorses graze plankton; squid hunt fish. The fed breed, the starved fade, and wanderers drift in when a species runs low.</p>
+
+  <h3>Sound</h3>
+  <div class="ctl"><label for="vol">Volume <b id="vvol"></b></label><input id="vol" type="range" min="0" max="100" value="60"></div>
 
   <h3>Waters</h3>
   <div class="ctl"><label for="fade">Wake <b id="vfade"></b></label><input id="fade" type="range" min="50" max="92" value="76"></div>
@@ -82,7 +106,10 @@
 </section>
 
 <script src="lib/p5.min.js"></script>
+<script src="lib/p5.sound.min.js"></script>
 <script src="creatures.js"></script>
+<script src="ecology.js"></script>
+<script src="sound.js"></script>
 <script src="sketch.js"></script>
 </body>
 </html>

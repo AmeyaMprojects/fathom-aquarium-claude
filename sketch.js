@@ -6,7 +6,42 @@
 const State = { paused: false, mode: 'feed', fade: .76, current: 1, detail: 1, speed: 1,
                 snow: true, kelp: true, rays: true, fps: 60, frame: 0 };
 const RENDER_MAX = 1680;          // cap internal width; CSS scales the canvas to the window
-let BASE = null;                  // static seabed, RGB per pixel — the buffer fades toward this
+let BASE0 = null;                 // painted seabed, RGB per pixel, at full daylight
+let BASE = null;                  // BASE0 lit for the hour — the buffer fades toward this
+
+/* ---------------------------- daylight ------------------------------ */
+const Light = { follow: true, hour: 12, sun: 1, warm: 0, applied: -1 };
+const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function clockHour() { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
+function phaseName(h) { return h < 5 || h >= 21 ? 'Night' : h < 8 ? 'Dawn' : h < 17 ? 'Day' : 'Dusk'; }
+function lightAt(h) {
+  return { sun: smoothstep(5, 8, h) * (1 - smoothstep(17.5, 20.5, h)),
+           warm: Math.min(1, Math.exp(-(((h - 6.6) / 1.2) ** 2)) + Math.exp(-(((h - 19) / 1.3) ** 2))) };
+}
+function updateLight(force) {
+  if (Light.follow) Light.hour = clockHour();
+  const L = lightAt(Light.hour);
+  Light.sun = L.sun; Light.warm = L.warm;
+  Aq.night = 1 - Light.sun;
+  const key = Math.round(Light.sun * 200) * 1000 + Math.round(Light.warm * 200);
+  if (force || key !== Light.applied) { Light.applied = key; applyLight(); }
+}
+function applyLight() {
+  if (!BASE0) return;
+  const W = Aq.W, H = Aq.H, s = Light.sun, w = Light.warm;
+  // night keeps a deep blue; dawn and dusk warm the water from the surface down
+  let mr = .38 + .62 * s, mg = .46 + .54 * s, mb = .68 + .32 * s;
+  mr *= 1 + .3 * w; mg *= 1 + .05 * w; mb *= 1 - .2 * w;
+  BASE = BASE || new Uint8Array(BASE0.length);
+  for (let y = 0, j = 0; y < H; y++) {
+    const g = w * (1 - y / H) ** 3, ar = 48 * g, ag = 20 * g, ab = 4 * g;
+    for (let x = 0; x < W; x++, j += 3) {
+      BASE[j] = Math.min(255, BASE0[j] * mr + ar); BASE[j + 1] = Math.min(255, BASE0[j + 1] * mg + ag); BASE[j + 2] = Math.min(255, BASE0[j + 2] * mb + ab);
+    }
+  }
+  const st = document.body.style;
+  st.setProperty('--sun', (.15 + .85 * s).toFixed(3)); st.setProperty('--warm', w.toFixed(3));
+}
 
 const SPECIES = [
   { key: 'jelly',    cls: Jelly,    n: 5,  max: 14,  step: 1, label: 'Jellyfish',          sub: 'moon, nettle, crystal & flower-hat', dot: '#ff9bd6' },
@@ -31,9 +66,9 @@ function setCount(key, n) {
     while (L.length < n) {
       const school = FISH_SCHOOLS[L.length % 2], mate = L.find(f => f.school === school);
       const [x, y] = mate ? [mate.x + (Math.random() - .5) * 60 * Aq.S, mate.y + (Math.random() - .5) * 40 * Aq.S] : waterPos(key);
-      L.push(new Fish(x, y, school));
+      Eco.spawn('fish', x, y, { school }).E = .7;
     }
-  } else while (L.length < n) { const [x, y] = waterPos(key); L.push(new sp.cls(x, y)); }
+  } else while (L.length < n) { const [x, y] = waterPos(key); Eco.spawn(key, x, y).E = .7; }
   L.length = n; sp.n = n;
   UI.counts();
 }
@@ -123,11 +158,12 @@ function buildBase() {
 
   // into a byte buffer, dithered so the gradient does not band
   const src = g.getImageData(0, 0, W, H).data, n = W * H;
-  BASE = new Uint8Array(n * 3);
+  BASE0 = new Uint8Array(n * 3); const B = BASE0; BASE = null;
   for (let i = 0, k = 0, j = 0; i < n; i++, k += 4, j += 3) {
     const d = (Math.random() - .5) * 2.4;
-    BASE[j] = clamp(src[k] + d, 0, 255); BASE[j + 1] = clamp(src[k + 1] + d, 0, 255); BASE[j + 2] = clamp(src[k + 2] + d, 0, 255);
+    B[j] = clamp(src[k] + d, 0, 255); B[j + 1] = clamp(src[k + 1] + d, 0, 255); B[j + 2] = clamp(src[k + 2] + d, 0, 255);
   }
+  updateLight(true);
 }
 
 function fade(f) {
@@ -193,6 +229,8 @@ new p5(p => {
     const c = p.createCanvas(4, 4); c.parent('stage');
     resize(p);
     for (const s of SPECIES) setCount(s.key, s.n);
+    for (const k in Aq.pop) for (const c of Aq.pop[k]) { const e = ECO[k]; c.E = .55 + Math.random() * .35; c.age = Math.random() * e.mature * 1.6; }
+    Sound.init(p);
     UI.init(p);
   };
 
@@ -203,18 +241,24 @@ new p5(p => {
     if (!State.paused) {
       const dt = fdt * State.speed;
       Aq.T += dt;
+      if (State.frame % 30 === 0) updateLight(false);
       updateCurrent(dt);
+      Eco.step(dt);
       fade(State.fade);
-      if (State.snow) drawSnow();
-      if (State.kelp) for (const k of Aq.kelp) { k.update(); k.draw(); }
-      ambientBubbles(dt); updateBubbles(dt); updateFood(dt); updateRipples(dt);
+      const N = Aq.night;
+      Aq.gain = 1; if (State.snow) drawSnow();
+      Aq.gain = 1 - .7 * N; if (State.kelp) for (const k of Aq.kelp) { k.update(); k.draw(); }
+      Aq.gain = 1 - .5 * N; ambientBubbles(dt); updateBubbles(dt);
+      Aq.gain = 1; updateFood(dt); updateRipples(dt);
       for (const s of SPECIES) {
-        const L = Aq.pop[s.key];
+        const L = Aq.pop[s.key], g = s.key === 'jelly' ? 1 + .45 * N : 1 - .65 * N;  // only jellies glow after dark
         for (const c of L) c.update(dt, L);
-        for (const c of L) c.draw();
+        for (const c of L) { Aq.gain = g * (c.fade === undefined ? 1 : c.fade); c.draw(); }
       }
+      Aq.gain = 1;
       p.updatePixels();
     }
+    Sound.update(State.paused);
     UI.frame();
   };
 
@@ -225,8 +269,8 @@ new p5(p => {
 /* =============================== UI ================================= */
 const UI = (() => {
   const $ = s => document.querySelector(s);
-  let p5i, hover = null, tagEl, needle, readout, mark, depth, stats, hint;
-  const outputs = {};
+  let p5i, hover = null, tagEl, needle, readout, timeRead, mark, depth, stats, hint;
+  const outputs = {}, sparks = {};
   const DIRS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
   const HINTS = { feed: 'Six kinds of sea creature, drawn in light. Click the water to feed them; hover one to read its name.',
                   startle: 'Click the water and everything nearby scatters. Squid jet, fish flee, jellies pulse.',
@@ -252,24 +296,34 @@ const UI = (() => {
   function snapshot() { p5i.saveCanvas('fathom-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-'), 'png'); }
 
   function act(x, y) {
-    if (State.mode === 'feed') { dropFood(x, y); addRipple(x, y); }
-    else if (State.mode === 'startle') scareAll(x, y);
-    else for (let i = 0; i < 26; i++) spawnBubble(x + (Math.random() - .5) * 24 * Aq.S, y + Math.random() * 40 * Aq.S, 1.5 + Math.random() * 5);
+    if (State.mode === 'feed') { dropFood(x, y); addRipple(x, y); Sound.cue({ t: 'drop', x, y }); }
+    else if (State.mode === 'startle') { scareAll(x, y); Sound.cue({ t: 'startle', x, y }); }
+    else { for (let i = 0; i < 26; i++) spawnBubble(x + (Math.random() - .5) * 24 * Aq.S, y + Math.random() * 40 * Aq.S, 1.5 + Math.random() * 5); Sound.cue({ t: 'bubbles', x, y }); }
   }
 
   function buildSpecies() {
     const ul = $('#species');
+    const sparkSvg = c => `<svg class="spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true" style="color:${c}"><polyline/></svg>`;
     for (const s of SPECIES) {
       const li = document.createElement('li');
       li.innerHTML = `<span class="dot" style="color:${s.dot}"></span>
         <div><span class="nm">${s.label}</span><span class="lt">${s.sub}</span></div>
+        ${sparkSvg(s.dot)}
         <div class="step"><button aria-label="Fewer ${s.label}">−</button><output></output><button aria-label="More ${s.label}">+</button></div>`;
       const [minus, plus] = li.querySelectorAll('button');
-      minus.onclick = () => setCount(s.key, s.n - s.step);
-      plus.onclick = () => setCount(s.key, s.n + s.step);
+      minus.onclick = () => setCount(s.key, Aq.pop[s.key].length - s.step);
+      plus.onclick = () => setCount(s.key, Aq.pop[s.key].length + s.step);
       outputs[s.key] = li.querySelector('output');
+      sparks[s.key] = li.querySelector('polyline');
       ul.appendChild(li);
     }
+    const li = document.createElement('li');
+    li.className = 'plankton';
+    li.innerHTML = `<span class="dot" style="color:var(--color-plankton)"></span>
+      <div><span class="nm">Plankton</span><span class="lt">regrows faster by daylight</span></div>
+      ${sparkSvg('var(--color-plankton)')}<output></output>`;
+    outputs.plankton = li.querySelector('output'); sparks.plankton = li.querySelector('polyline');
+    ul.appendChild(li);
   }
   function bindRange(id, fmt, apply) {
     const el = $('#' + id), lab = $('#v' + id);
@@ -299,7 +353,71 @@ const UI = (() => {
     init(p) {
       p5i = p; tagEl = $('#tag'); needle = $('#needle'); readout = $('#currentRead');
       mark = $('#mark'); depth = $('#depth'); stats = $('#stats'); hint = $('#hint');
+      timeRead = $('#timeRead');
       buildSpecies(); buildGauge(); this.counts();
+
+      // light: follow the visitor's clock, or scrub the hour by hand
+      const hourEl = $('#hour'), follow = $('#followClock'), vhour = $('#vhour');
+      const hhmm = m => `${String(m / 60 | 0).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      const showHour = () => { vhour.textContent = hhmm(Math.round(Light.hour * 60) % 1440); };
+      // the time dial: midnight at the foot, noon at the crown, ring shaded by the light of each hour
+      const dial = $('#timeDial'), segs = $('#tdSegs'), handle = $('#tdHandle'), knob = handle.firstElementChild,
+            tdTime = $('#tdTime'), nowBtn = $('#tdNow'), DR = 24;
+      const onRing = h => { const t = h / 24 * TAU; return [-DR * sin(t), DR * cos(t)]; };
+      for (let i = 0; i < 48; i++) {
+        const [x0, y0] = onRing(i / 2), [x1, y1] = onRing(Math.min(24, (i + 1) / 2 + .02)), L = lightAt(i / 2 + .25);
+        const seg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        seg.setAttribute('d', `M${x0.toFixed(2)} ${y0.toFixed(2)}A${DR} ${DR} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`);
+        seg.style.stroke = `color-mix(in oklch, var(--color-dial-warm) ${(L.warm * 70).toFixed(0)}%, color-mix(in oklch, var(--color-dial-day) ${(L.sun * 100).toFixed(0)}%, var(--color-dial-night)))`;
+        segs.appendChild(seg);
+      }
+      const syncTime = () => {
+        const m = Math.round(Light.hour * 60) % 1440, [x, y] = onRing(m / 60);
+        hourEl.value = m; showHour();
+        handle.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+        knob.classList.toggle('moon', Light.sun < .5);
+        tdTime.textContent = hhmm(m);
+        dial.setAttribute('aria-valuenow', m);
+        dial.setAttribute('aria-valuetext', `${hhmm(m)}, ${phaseName(m / 60).toLowerCase()}`);
+        nowBtn.hidden = Light.follow;
+        follow.checked = Light.follow;
+      };
+      const setMinutes = m => {
+        Light.follow = false;
+        Light.hour = (((Math.round(m / 5) * 5) % 1440) + 1440) % 1440 / 60;
+        updateLight(true); syncTime();
+      };
+      const minutesAt = e => {
+        const r = dial.getBoundingClientRect();
+        let t = atan2(-(e.clientX - r.left - r.width / 2), e.clientY - r.top - r.height / 2);
+        if (t < 0) t += TAU;
+        return t / TAU * 1440;
+      };
+      let dragging = false;
+      dial.addEventListener('pointerdown', e => { dragging = true; dial.setPointerCapture(e.pointerId); dial.classList.add('dragging'); setMinutes(minutesAt(e)); });
+      dial.addEventListener('pointermove', e => { if (dragging) setMinutes(minutesAt(e)); });
+      const endDrag = () => { dragging = false; dial.classList.remove('dragging'); };
+      dial.addEventListener('pointerup', endDrag); dial.addEventListener('pointercancel', endDrag);
+      dial.addEventListener('keydown', e => {
+        const m = Math.round(Light.hour * 60), step = { ArrowRight: 15, ArrowUp: 15, ArrowLeft: -15, ArrowDown: -15, PageUp: 60, PageDown: -60 }[e.key];
+        if (step) setMinutes(m + step);
+        else if (e.key === 'Home') setMinutes(0);
+        else if (e.key === 'End') setMinutes(1435);
+        else return;
+        e.preventDefault(); e.stopPropagation();
+      });
+      nowBtn.addEventListener('click', () => { Light.follow = true; updateLight(true); syncTime(); dial.focus(); });
+
+      hourEl.addEventListener('input', () => setMinutes(+hourEl.value));
+      follow.addEventListener('change', () => { Light.follow = follow.checked; updateLight(true); syncTime(); });
+      this.syncHour = () => { if (Light.follow) syncTime(); };
+      syncTime();
+
+      $('#eco').addEventListener('change', e => { Aq.eco = e.target.checked; });
+      bindRange('vol', v => v + '%', v => Sound.setVolume(v / 100));
+      const sndBtn = $('#sound');
+      const toggleSound = async () => { const on = await Sound.toggle(); sndBtn.setAttribute('aria-pressed', on); sndBtn.classList.toggle('active', on); sndBtn.textContent = on ? 'Sound on' : 'Sound'; };
+      sndBtn.onclick = toggleSound;
 
       bindRange('fade', v => (v / 100).toFixed(2), v => State.fade = v / 100);
       bindRange('current', v => (v / 100).toFixed(2) + '×', v => State.current = v / 100);
@@ -329,11 +447,11 @@ const UI = (() => {
       document.addEventListener('pointerleave', () => { Aq.ptr.in = false; });
       stage.addEventListener('pointerdown', e => { const [x, y] = toCanvas(e); act(x, y); });
 
-      // fade the interface after a quiet spell; any input brings it back
+      // fade the interface after a quiet spell; a click, tap or key brings it back
       const IDLE_MS = 5000;
       let idleTimer = 0;
       const goIdle = () => {
-        const busy = document.body.classList.contains('log-open') ||
+        const busy = document.body.classList.contains('log-open') || document.querySelector('.tdial.dragging') ||
                      (document.activeElement && document.activeElement !== document.body && document.activeElement.matches(':focus-visible'));
         if (busy) { idleTimer = setTimeout(goIdle, IDLE_MS); return; }
         document.body.classList.add('idle');
@@ -342,7 +460,7 @@ const UI = (() => {
         document.body.classList.remove('idle');
         clearTimeout(idleTimer); idleTimer = setTimeout(goIdle, IDLE_MS);
       };
-      ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin'].forEach(t => addEventListener(t, wake, { passive: true }));
+      ['pointerdown', 'keydown', 'touchstart'].forEach(t => addEventListener(t, wake, { passive: true }));
       wake();
 
       addEventListener('keydown', e => {
@@ -354,16 +472,30 @@ const UI = (() => {
         else if (k === 'b') setMode('bubbles');
         else if (k === 'l') toggleLog();
         else if (k === 'p') snapshot();
+        else if (k === 'm') $('#sound').click();
         else if (k === 'escape') toggleLog(false);
       });
     },
-    counts() { for (const s of SPECIES) if (outputs[s.key]) outputs[s.key].value = Aq.pop[s.key].length; },
+    counts() {
+      for (const s of SPECIES) if (outputs[s.key]) outputs[s.key].value = Aq.pop[s.key].filter(c => !c.dying).length;
+      if (outputs.plankton) outputs.plankton.value = Math.round(Aq.plankton * 100) + '%';
+      const M = Eco.histMax;
+      for (const k in sparks) {
+        const a = Eco.hist[k] || [], n = a.length;
+        if (n < 2) { sparks[k].setAttribute('points', ''); continue; }
+        const mx = Math.max(1, ...a);
+        sparks[k].setAttribute('points', a.map((v, i) => `${((i + M - n) / (M - 1) * 100).toFixed(1)},${(22 - v / mx * 20).toFixed(1)}`).join(' '));
+      }
+    },
     frame() {
       const c = Aq.cur, deg = c.ang * 180 / PI + 90;
       if (State.frame % 6 === 0) {
         needle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
         const brg = ((deg % 360) + 360) % 360, kn = c.spd / Aq.S * .06;
         readout.textContent = `Current ${kn.toFixed(1)} kn · ${DIRS[Math.round(brg / 22.5) % 16]}`;
+        const m = Math.round(Light.hour * 60) % 1440;
+        timeRead.textContent = `${phaseName(Light.hour)} · ${String(m / 60 | 0).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        if (State.frame % 60 === 0) this.syncHour();
       }
       if (State.frame % 5 === 0) hover = findHover();
       if (hover && Aq.ptr.in) {
@@ -374,6 +506,7 @@ const UI = (() => {
           tagEl.querySelector('span').textContent = inf.note;
           tagEl.dataset.for = hover.s1;
         }
+        if (State.frame % 5 === 0) tagEl.querySelector('small').textContent = Aq.eco ? Eco.condition(hover) : '';
         const x = hover.x / Aq.W * innerWidth, y = (hover.y - hover.r * .9) / Aq.H * innerHeight;
         tagEl.style.left = clamp(x, 140, innerWidth - 140) + 'px'; tagEl.style.top = Math.max(110, y) + 'px';
         tagEl.classList.add('on');
